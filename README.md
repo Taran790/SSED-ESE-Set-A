@@ -272,18 +272,39 @@ kubectl create configmap prometheus-config --from-file=prometheus.yml=prometheus
 kubectl apply -f k8s/monitoring/00-monitoring-stack.yaml
 ```
 
-### 2. Access Monitoring UIs
+### 2. Access Monitoring UIs & Reproduce Dashboard/Alerts
 - **Prometheus:** `http://localhost:9091` (`kubectl port-forward -n monitoring svc/prometheus 9091:9090`, NodePort `30090`)
 - **Grafana:** `http://localhost:3300` (`kubectl port-forward -n monitoring svc/grafana 3300:3000`, NodePort `30300`)
 - **Exported Dashboard JSON:** `grafana/online-bookstore-dashboard.json`
+- **Exported Alert Rule Provisioning YAML:** `grafana/alert-rule-5xx.yaml`
+- **Reproducing the Dashboard & Alert Rule:**
+  1. Log into Grafana (`admin`/`admin` in local demo config); the `Prometheus` datasource (`uid: prometheus`, `http://prometheus.monitoring.svc.cluster.local:9090`) is auto-provisioned via `k8s/monitoring/00-monitoring-stack.yaml`.
+  2. In Grafana, go to **Dashboards -> New -> Import** and upload `grafana/online-bookstore-dashboard.json` to recreate the **Online Bookstore Monitoring** dashboard with all four panels.
+  3. To provision the alert rule automatically, mount `grafana/alert-rule-5xx.yaml` at `/etc/grafana/provisioning/alerting/alert-rule-5xx.yaml` (or create it in **Alerting -> Alert rules** using the exact queries/thresholds in `grafana/alert-rule-5xx.yaml`).
 
-### 3. Required PromQL Queries
-1. **HTTP request rate:** `sum(rate(http_requests_total[5m]))`
-2. **HTTP requests grouped by status code:** `sum by (status_code) (http_requests_total)`
-3. **Container CPU usage in `bookstore`:** `sum(rate(container_cpu_usage_seconds_total{namespace="bookstore", container!="", container!="POD"}[5m]))`
+### 3. Required PromQL Queries and Interpretation
+1. **HTTP request rate:**
+   ```promql
+   sum(rate(http_requests_total[5m]))
+   ```
+   - *Interpretation:* `rate(http_requests_total[5m])` computes the per-second increase of the monotonic counter `http_requests_total` over a 5-minute sliding window for every `(method, route, status_code)` label set, and `sum(...)` totals those rates into overall backend throughput in requests/second (`req/s`). Under normal/test traffic, Prometheus returned `1.24 req/s` (`submission/verification/q2_verification.txt`).
+
+2. **HTTP requests grouped by status code:**
+   ```promql
+   sum by (status_code) (http_requests_total)
+   ```
+   - *Interpretation:* Aggregates cumulative HTTP requests since container start grouped by HTTP response `status_code`, separating healthy responses (`200` for `/api/books`, `/health`, `/metrics`; `201` for `POST /api/orders`) from server errors (`500`). Observed counts in verification: `200 -> 357` (later `409` in UI screenshot), `201 -> 5` (later `6`), and `500 -> 84`.
+
+3. **Container CPU usage in `bookstore`:**
+   ```promql
+   sum(rate(container_cpu_usage_seconds_total{namespace="bookstore", container!="", container!="POD"}[5m]))
+   ```
+   - *Interpretation:* Sums the 5-minute per-second rate of cumulative CPU seconds consumed across application containers in the `bookstore` namespace (`postgres`, `backend`, `frontend`), excluding pod pause sandboxes (`container!="POD"`) and cgroup parent rollups (`container!=""`). Observed usage during testing was `0.0193` CPU cores (`~19m`).
 
 ### 4. Alert Rule Configuration (`High Backend HTTP 5xx Error Rate`)
+- **Provisioning File:** `grafana/alert-rule-5xx.yaml`
 - **Condition:** `((sum(rate(http_requests_total{status_code=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_requests_total[5m])), 0.001)) * 100 > 5` **AND** `sum(rate(http_requests_total[5m])) > 0.05`
 - **Evaluation Interval / Pending Window:** Evaluated every `30s`, fires after `2m` consecutive breaches.
-- **False-Alert Prevention:** The minimum-traffic guard (`sum(rate(http_requests_total[5m])) > 0.05`) combined with `clamp_min(..., 0.001)` prevents division by zero or noisy spikes from a single error when overall traffic is near zero.
+- **False-Alert Prevention:** The minimum-traffic guard (`sum(rate(http_requests_total[5m])) > 0.05`, requiring >15 requests per 5 minutes) combined with `clamp_min(..., 0.001)` prevents division by zero and stops isolated single errors during idle periods from triggering false alerts.
+- **Controlled Firing Test:** Sending normal `GET /api/books` requests alongside controlled invalid `POST /api/books` payloads (`{"title":"AlertFiringTest","author":"Test","price":"invalid"}`, which returns HTTP `500`) sustained >5% 5xx errors for >2 minutes, transitioning the alert from `Normal` -> `Pending` -> `Firing` (`53.125%` 5xx at `0.78596 req/s`).
 
