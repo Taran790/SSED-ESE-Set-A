@@ -213,3 +213,73 @@ An example error-rate expression, if the relevant metric labels are available:
 ---
 
 Best of Luck
+
+---
+
+# Solution Documentation — Setup, URLs & Verification (Set A)
+
+- **Student Name:** Taranjeet Singh Bagga
+- **University Roll Number:** 2400291520262
+- **Forked Repository:** https://github.com/Taran790/SSED-ESE-Set-A
+- **Docker Hub Images:**
+  - Frontend: `tarrrrannnnnn/bookstore-frontend:1.0` (`https://hub.docker.com/r/tarrrrannnnnn/bookstore-frontend`)
+  - Backend: `tarrrrannnnnn/bookstore-backend:1.0` (`https://hub.docker.com/r/tarrrrannnnnn/bookstore-backend`)
+
+## Q1: Containerization & Kubernetes Deployment
+
+### 1. Build & Push Container Images
+```powershell
+docker build -t tarrrrannnnnn/bookstore-backend:1.0 -t tarrrrannnnnn/bookstore-backend:latest ./backend
+docker build -t tarrrrannnnnn/bookstore-frontend:1.0 -t tarrrrannnnnn/bookstore-frontend:latest ./frontend
+docker push tarrrrannnnnn/bookstore-backend:1.0
+docker push tarrrrannnnnn/bookstore-frontend:1.0
+```
+
+### 2. Deploy to Kubernetes (`bookstore` Namespace)
+```powershell
+kubectl apply -f k8s/00-namespace.yaml
+kubectl apply -f k8s/01-configmap.yaml
+kubectl apply -f k8s/02-secret.yaml
+kubectl apply -f k8s/03-database-pvc.yaml
+kubectl apply -f k8s/04-database.yaml
+kubectl apply -f k8s/05-backend.yaml
+kubectl apply -f k8s/06-frontend.yaml
+kubectl apply -f k8s/07-ingress.yaml
+kubectl apply -f k8s/08-hpa.yaml
+```
+
+### 3. Application URLs & Verification
+- **Frontend NodePort:** `NodePort 30081` (`kubectl get svc -n bookstore`)
+- **Frontend Port-Forward URL:** `http://localhost:8088` via:
+  ```powershell
+  kubectl port-forward -n bookstore svc/frontend 8088:80
+  ```
+- **API & Health Checks:**
+  - `GET http://localhost:8088/api/books` — returns seeded PostgreSQL book catalogue
+  - `POST http://localhost:8088/api/orders` — submits demo order and returns `201` with `orderId`
+  - `GET http://localhost:8088/metrics` — returns Prometheus metrics (`http_requests_total`, Node.js metrics)
+
+## Q2: Monitoring, Dashboarding & Alerting
+
+### 1. Deploy Prometheus, kube-state-metrics & Grafana (`monitoring` Namespace)
+```powershell
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl create configmap prometheus-config --from-file=prometheus.yml=prometheus/prometheus.yml -n monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f k8s/monitoring/00-monitoring-stack.yaml
+```
+
+### 2. Access Monitoring UIs
+- **Prometheus:** `http://localhost:9091` (`kubectl port-forward -n monitoring svc/prometheus 9091:9090`, NodePort `30090`)
+- **Grafana:** `http://localhost:3300` (`kubectl port-forward -n monitoring svc/grafana 3300:3000`, NodePort `30300`)
+- **Exported Dashboard JSON:** `grafana/online-bookstore-dashboard.json`
+
+### 3. Required PromQL Queries
+1. **HTTP request rate:** `sum(rate(http_requests_total[5m]))`
+2. **HTTP requests grouped by status code:** `sum by (status_code) (http_requests_total)`
+3. **Container CPU usage in `bookstore`:** `sum(rate(container_cpu_usage_seconds_total{namespace="bookstore", container!="", container!="POD"}[5m]))`
+
+### 4. Alert Rule Configuration (`High Backend HTTP 5xx Error Rate`)
+- **Condition:** `((sum(rate(http_requests_total{status_code=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_requests_total[5m])), 0.001)) * 100 > 5` **AND** `sum(rate(http_requests_total[5m])) > 0.05`
+- **Evaluation Interval / Pending Window:** Evaluated every `30s`, fires after `2m` consecutive breaches.
+- **False-Alert Prevention:** The minimum-traffic guard (`sum(rate(http_requests_total[5m])) > 0.05`) combined with `clamp_min(..., 0.001)` prevents division by zero or noisy spikes from a single error when overall traffic is near zero.
+
