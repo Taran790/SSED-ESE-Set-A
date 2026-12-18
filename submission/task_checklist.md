@@ -31,4 +31,4 @@
 | Create Grafana dashboard **Online Bookstore Monitoring** | Done | 4 panels created; exported to `grafana/online-bookstore-dashboard.json` |
 | Configure Grafana Alert Rule (`High Backend HTTP 5xx Error Rate`) | Done | `> 5%` for `2m` with minimum traffic `> 0.05 req/s`; `30s` evaluation interval |
 | Demonstrate alert firing under controlled 5xx test | Done | Controlled 500 traffic transitioned alert from `Pending` to `Firing` (`53.125%` 5xx at `0.786 req/s`) |
-| Collect screenshots, verification logs, Word report & push | Done | 7 browser screenshots, verification logs, and `.docx` report generated |
+| Collect screenshots, verification logs, Word report & push | Done | 12 genuine screenshots (6 Q1 + 6 Q2), verification logs, ZIP archive, and `.docx` report generated |
