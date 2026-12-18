@@ -69,3 +69,15 @@ ingress.networking.k8s.io/bookstore-ingress   nginx   bookstore.local           
                 ],
     "orderId":  "ORD-1797572042475"
 }
+
+=== Q1 BACKEND /health (in-cluster) ===
+{"status":"ok"}
+
+=== Q1 BACKEND /metrics (via frontend Nginx proxy) ===
+process_cpu_seconds_total 10.569719000000003
+process_resident_memory_bytes 44003328
+http_requests_total{method="GET",route="/health",status_code="200"} 333
+http_requests_total{method="GET",route="/metrics",status_code="200"} 76
+http_requests_total{method="GET",route="/api/books",status_code="200"} 174
+http_requests_total{method="POST",route="/api/orders",status_code="201"} 6
+http_requests_total{method="POST",route="/api/books",status_code="500"} 203

@@ -254,10 +254,14 @@ kubectl apply -f k8s/08-hpa.yaml
   ```powershell
   kubectl port-forward -n bookstore svc/frontend 8088:80
   ```
+- **Ingress & HPA Verification Scope:**
+  - `k8s/07-ingress.yaml` (`bookstore-ingress` for `bookstore.local`) is configured and applied (`ADDRESS` remains empty because no Ingress controller is installed in the `ssed-ese` cluster). Per General Instruction 5, live application access was verified via `NodePort 30081` and `kubectl port-forward -n bookstore svc/frontend 8088:80`.
+  - `k8s/08-hpa.yaml` (`backend-hpa`, 1–3 replicas at 70% CPU) is configured and applied, and `metrics-server` reports live CPU utilization (`cpu: 10%/70%` at `1` replica); load-induced replica scaling (`1 -> N`) was not tested.
 - **API & Health Checks:**
   - `GET http://localhost:8088/api/books` — returns seeded PostgreSQL book catalogue
   - `POST http://localhost:8088/api/orders` — submits demo order and returns `201` with `orderId`
   - `GET http://localhost:8088/metrics` — returns Prometheus metrics (`http_requests_total`, Node.js metrics)
+  - `GET http://127.0.0.1:3000/health` (in-cluster `backend` Pod) — returns `{"status":"ok"}`
 
 ## Q2: Monitoring, Dashboarding & Alerting
 
